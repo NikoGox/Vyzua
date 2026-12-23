@@ -5,8 +5,8 @@
 101 RCDATA VYZUA_EXE
 102 RCDATA VYZUA_DLL
 1 VERSIONINFO
-FILEVERSION 1,1,0,0
-PRODUCTVERSION 1,1,0,0
+FILEVERSION 1,2,0,0
+PRODUCTVERSION 1,2,0,0
 FILETYPE VFT_APP
 BEGIN
   BLOCK "StringFileInfo"
@@ -15,10 +15,10 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Zerberus Softwork"
       VALUE "FileDescription", "Instalador de Vyzua"
-      VALUE "FileVersion", "1.1.0"
+      VALUE "FileVersion", "1.2.0"
       VALUE "OriginalFilename", "VyzuaSetup.exe"
       VALUE "ProductName", "Vyzua"
-      VALUE "ProductVersion", "1.1.0"
+      VALUE "ProductVersion", "1.2.0"
     END
   END
   BLOCK "VarFileInfo"

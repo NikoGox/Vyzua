@@ -84,6 +84,7 @@ private:
     ComPtr<ID2D1Factory> d2d_;
     ComPtr<ID2D1RenderTarget> rt_;
     ComPtr<ID2D1SolidColorBrush> brush_;
+    ComPtr<ID2D1Bitmap> logo_;
     ComPtr<IDWriteFactory> dw_;
     ComPtr<IDWriteTextFormat> font_, bold_, small_, icons_, iconsBig_, title_;
     int bw_ = 0, bh_ = 0;
@@ -108,6 +109,9 @@ private:
     bool moved_ = false, tracking_ = false;
     POINT last_{}, down_{};
 };
+
+// Logo con nombre (recurso 201 del ejecutable) a px * px, BGRA premultiplicado. Vacio si no esta.
+const Bytes& logoPixels(int px);
 
 // El mismo objeto que crea el Explorador al arrastrar un archivo.
 HRESULT fileDataObject(const std::wstring& path, IDataObject** out);

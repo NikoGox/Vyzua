@@ -11,6 +11,7 @@
 
 #include "../render/viewer.h"
 #include "../shell/thumb_protocol.h"
+#include "splash.h"
 #include "tabs.h"
 
 using namespace vz;
@@ -324,6 +325,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     else g_app.open(files);
     if (g_app.active < 0 || !g_app.tabs[size_t(g_app.active)].view) return 1;
     ShowWindow(h, show);
+    // En la pagina de inicio el logo ya esta a la vista.
+    if (!files.empty() && !IsIconic(h)) showSplash(h);
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
         if (g_app.active >= 0 && GetAncestor(m.hwnd, GA_ROOT) == h && g_app.key(m)) continue;

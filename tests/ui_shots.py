@@ -13,7 +13,7 @@ u.PrintWindow.argtypes = [C.c_void_p, C.c_void_p, C.c_uint]; g.GetDIBits.argtype
 u.GetWindowThreadProcessId.argtypes = [C.c_void_p, C.c_void_p]; u.GetClientRect.argtypes = [C.c_void_p, C.c_void_p]; u.GetDpiForWindow.argtypes = [C.c_void_p]; u.IsWindowVisible.argtypes = [C.c_void_p]
 exe, models, out = sys.argv[1:4]
 F = lambda n: f"{models}\\{n}"
-p = subprocess.Popen([exe, F("obj_simple.obj"), F("stl_binario.stl"), F("fbx_texto.fbx")])
+p = subprocess.Popen([exe]) if len(sys.argv) > 4 else subprocess.Popen([exe, F("obj_simple.obj"), F("stl_binario.stl"), F("fbx_texto.fbx")])
 
 def windows(parent, cls):
     h = None
@@ -25,8 +25,9 @@ def main():
     for h in windows(None, "VyzuaMain"):
         pid = W.DWORD(); u.GetWindowThreadProcessId(h, C.byref(pid))
         if pid.value == p.pid: return h
-def shot(name):
-    time.sleep(0.6)
+def shot(name, top=None):
+    if not top: time.sleep(0.6)
+    top = top or globals()['top']
     r = W.RECT(); u.GetClientRect(top, C.byref(r)); w, h = r.right, r.bottom
     s = u.GetDC(None); dc = g.CreateCompatibleDC(s); b = g.CreateCompatibleBitmap(s, w, h); o = g.SelectObject(dc, b)
     u.PrintWindow(top, dc, 3); g.SelectObject(dc, o)
@@ -46,7 +47,13 @@ try:
         top = main()
         if top: break
         time.sleep(0.05)
-    time.sleep(1.2); shot("1_pestanas")
+    if len(sys.argv) > 4:  # solo la pagina de inicio
+        shot("0_inicio"); u.PostMessageW(top, 0x10, 0, 0); print("inicio, cierre:", p.wait(5)); sys.exit()
+    time.sleep(0.5)
+    s = next(windows(None, "VyzuaSplash"), None); print("logo de arranque:", bool(s))
+    if s: shot("0_logo", s)
+    time.sleep(1.8); print("logo retirado:", next(windows(None, "VyzuaSplash"), None) is None)
+    shot("1_pestanas")
     v = view(); u.SendMessageW(v, 0x100, ord("4"), 0); shot("2_estudio")
     w, h = size(v); cx = (w - 290) / 2
     click(v, cx + 9.5 * 28 - 140, h - 14 - 80 + 58)            # abre el selector

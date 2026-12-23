@@ -1,3 +1,5 @@
+<img src="res/logo.png" width="200" alt="Vyzua">
+
 # Vyzua
 
 Visor de modelos 3D para Windows, con miniaturas y vista previa en el Explorador.

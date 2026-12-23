@@ -1,38 +1,44 @@
-"""Genera res/vyzua.ico: un cubo isometrico con una cara de cada color. Solo biblioteca estandar."""
-import math, struct, sys, zlib
+"""Genera res/vyzua.ico y res/logo.png a partir de res/origen (necesita Pillow).
+Quita el fondo blanco y, en los tamanos pequenos, acerca el pato para que se reconozca."""
+import io, struct
+from pathlib import Path
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
-def poly(cx, cy, r, ids):
-    pts = [(cx + r * math.cos(math.radians(60 * k - 90)), cy + r * math.sin(math.radians(60 * k - 90))) for k in range(6)]
-    return [(cx, cy) if i < 0 else pts[i] for i in ids]
+RES = Path(__file__).resolve().parent.parent / "res"
 
-def inside(p, x, y, grow):
-    s = [(b[0]-a[0])*(y-a[1]) - (b[1]-a[1])*(x-a[0]) + grow*math.dist(a, b) for a, b in zip(p, p[1:]+p[:1])]
-    return all(v >= 0 for v in s)
+def cut(name):
+    im = Image.open(RES / "origen" / name).convert("RGB")
+    r, g, b = im.split()
+    white = ImageChops.darker(ImageChops.darker(r, g), b).point(lambda v: 255 if v > 200 else 0)
+    for c in ((0, 0), (im.width - 1, 0), (0, im.height - 1), (im.width - 1, im.height - 1)):
+        ImageDraw.floodfill(white, c, 128)           # solo el blanco de fuera, no los brillos del pato
+    mask = white.point(lambda v: 0 if v == 128 else 255)
+    mask = mask.filter(ImageFilter.MinFilter(7)).filter(ImageFilter.GaussianBlur(1))  # sin halo blanco
+    im.putalpha(mask)
+    im = im.crop(mask.point(lambda v: 255 if v > 127 else 0).getbbox())
+    n = max(im.size)
+    out = Image.new("RGBA", (n, n))
+    out.paste(im, ((n - im.width) // 2, (n - im.height) // 2))
+    return out
 
-def png(n):
-    c, r = n / 2, n * 0.49
-    faces = [(poly(c, c, r, i), col) for i, col in (((5, 0, 1, -1), (0x6F, 0xA8, 0xFF)), ((-1, 1, 2, 3), (0xF2, 0x90, 0x3D)), ((5, -1, 3, 4), (0x2B, 0x5F, 0xCF)))]
-    gap = -max(0.012 * n, 0.25)
-    S, rows = 5, bytearray()
-    for y in range(n):
-        rows.append(0)
-        for x in range(n):
-            acc, hit = [0, 0, 0], 0
-            for j in range(S):
-                for i in range(S):
-                    for p, col in faces:
-                        if inside(p, x + (i + .5) / S, y + (j + .5) / S, gap):
-                            hit += 1
-                            for k in range(3): acc[k] += col[k]
-                            break
-            rows += bytes([v // hit for v in acc] + [hit * 255 // (S * S)]) if hit else b"\0\0\0\0"
-    chunk = lambda t, d: struct.pack(">I", len(d)) + t + d + struct.pack(">I", zlib.crc32(t + d))
-    return b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", n, n, 8, 6, 0, 0, 0)) + chunk(b"IDAT", zlib.compress(bytes(rows), 9)) + chunk(b"IEND", b"")
+icon = cut("icono.webp")
+n = icon.width
+duck = icon.crop([int(n * v) for v in (.17, .13, .85, .87)]) if n else icon
+side = max(duck.size)
+c = (n * .51, n * .50)
+duck = icon.crop([int(c[0] - side / 2), int(c[1] - side / 2), int(c[0] + side / 2), int(c[1] + side / 2)])
+round_ = Image.new("L", (duck.width * 2,) * 2)
+ImageDraw.Draw(round_).rounded_rectangle((0, 0, duck.width * 2 - 1, duck.width * 2 - 1), duck.width * .4, fill=255)
+duck.putalpha(ImageChops.darker(duck.getchannel("A"), round_.resize(duck.size, Image.LANCZOS)))
 
-sizes = [16, 20, 24, 32, 48, 64, 256]
-imgs = [png(n) for n in sizes]
-out, off = struct.pack("<HHH", 0, 1, len(sizes)), 6 + 16 * len(sizes)
-for n, d in zip(sizes, imgs):
-    out += struct.pack("<BBBBHHII", n % 256, n % 256, 0, 0, 1, 32, len(d), off)
-    off += len(d)
-open(sys.argv[1], "wb").write(out + b"".join(imgs))
+sizes, data = [16, 20, 24, 32, 40, 48, 64, 96, 128, 256], []
+for s in sizes:
+    im = (duck if s <= 40 else icon).resize((s, s), Image.LANCZOS)
+    if s <= 32:
+        im = im.filter(ImageFilter.UnsharpMask(.6, 70, 0))
+    f = io.BytesIO(); im.save(f, "PNG", optimize=True); data.append(f.getvalue())
+head, off = struct.pack("<HHH", 0, 1, len(sizes)), 6 + 16 * len(sizes)
+for s, d in zip(sizes, data):
+    head += struct.pack("<BBBBHHII", s % 256, s % 256, 0, 0, 1, 32, len(d), off); off += len(d)
+(RES / "vyzua.ico").write_bytes(head + b"".join(data))
+cut("logo.webp").resize((640, 640), Image.LANCZOS).save(RES / "logo.png", optimize=True)

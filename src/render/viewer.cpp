@@ -261,7 +261,7 @@ void Viewer::paint() {
     if (w < 1 || h < 1 || !device()) return;
     scale_ = float(GetDpiForWindow(hwnd_)) / 96;
     if (w != bw_ || h != bh_ || !rt_) {
-        rt_.Reset(), brush_.Reset();
+        rt_.Reset(), brush_.Reset(), logo_.Reset();
         if (FAILED(swap_->ResizeBuffers(0, UINT(w), UINT(h), DXGI_FORMAT_UNKNOWN, 0))) {
             swap_.Reset();
             return;
@@ -285,7 +285,7 @@ void Viewer::paint() {
     HRESULT hr = rt_->EndDraw();
     if (SUCCEEDED(hr)) hr = swap_->Present(1, 0);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET || hr == D2DERR_RECREATE_TARGET) {
-        rt_.Reset(), brush_.Reset(), swap_.Reset();
+        rt_.Reset(), brush_.Reset(), logo_.Reset(), swap_.Reset();
         rd_ = Renderer();
         redraw();
     }
@@ -424,6 +424,22 @@ void Viewer::drawUi(float w, float h) {
             text(error_, r2, small_.Get(), t.dim, 1);
             small_->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP);
         } else if (!embedded_) {
+            float side = std::min(260.0f, view.bottom - view.top - 150);
+            if (side >= 120) {  // logo encima del texto
+                int px = int(side * scale_);
+                if (!logo_ || int(logo_->GetPixelSize().width) != px) {
+                    logo_.Reset();
+                    const Bytes& b = logoPixels(px);
+                    if (!b.empty())
+                        rt_->CreateBitmap({UINT32(px), UINT32(px)}, b.data(), UINT32(px) * 4,
+                                          D2D1::BitmapProperties({DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED}), &logo_);
+                }
+                if (logo_) {
+                    float x = std::round((view.right - side) / 2 * scale_) / scale_, y = std::round((cy - side / 2 - 40) * scale_) / scale_;
+                    rt_->DrawBitmap(logo_.Get(), D2D1_RECT_F{x, y, x + float(px) / scale_, y + float(px) / scale_});
+                    r1.top += side / 2 + 4, r1.bottom += side / 2 + 4, r2.top += side / 2 + 4, r2.bottom += side / 2 + 4;
+                }
+            }
             text(L"Arrastra aquí un modelo 3D", r1, title_.Get(), t.text, 1);
             text(L"o pulsa Abrir  ·  OBJ, STL, PLY, OFF, GLB, GLTF, FBX, 3MF, DAE", r2, font_.Get(), t.dim, 1);
         }
@@ -782,6 +798,30 @@ void Viewer::drawStudio(const Theme& t) {
     rt_->DrawRectangle({hueBox_.left - 2, hy - 2.5f, hueBox_.right + 2, hy + 2.5f}, brush_.Get(), 1.6f);
 }
 
+const Bytes& logoPixels(int px) {
+    static int size = 0;
+    static Bytes out;
+    if (px == size) return out;
+    size = px;
+    out.clear();
+    HMODULE mod = thisModule();
+    HRSRC r = FindResourceW(mod, MAKEINTRESOURCEW(201), RT_RCDATA);
+    HGLOBAL g = r ? LoadResource(mod, r) : nullptr;
+    auto* p = g ? static_cast<const uint8_t*>(LockResource(g)) : nullptr;
+    if (!p) return out;
+    Model m;
+    m.images.emplace_back().bytes.assign(p, p + SizeofResource(mod, r));
+    decodeImages(m, px);
+    Image& im = m.images[0];
+    if (im.w != px || im.h != px) return out;
+    out = std::move(im.rgba);
+    for (size_t i = 0; i < out.size(); i += 4) {
+        uint32_t a = out[i + 3], red = out[i];
+        out[i] = uint8_t(out[i + 2] * a / 255), out[i + 1] = uint8_t(out[i + 1] * a / 255), out[i + 2] = uint8_t(red * a / 255);
+    }
+    return out;
+}
+
 HRESULT fileDataObject(const std::wstring& path, IDataObject** out) {
     ComPtr<IShellItem> it;
     HRESULT hr = SHCreateItemFromParsingName(path.c_str(), nullptr, IID_PPV_ARGS(&it));
@@ -890,7 +930,7 @@ LRESULT Viewer::handle(UINT msg, WPARAM w, LPARAM l) {
         case WM_SHOWWINDOW:
             if (!w) rd_.releaseTargets();  // las pestanas ocultas no gastan memoria de pantalla
             break;
-        case WM_DPICHANGED_AFTERPARENT: rt_.Reset(), redraw(); return 0;
+        case WM_DPICHANGED_AFTERPARENT: rt_.Reset(), logo_.Reset(), redraw(); return 0;
         case WM_LOADED: loaded(); return 0;
         case WM_GETDLGCODE: return DLGC_WANTARROWS | DLGC_WANTCHARS;
         case WM_DROPFILES: {
