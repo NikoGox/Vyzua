@@ -11,6 +11,7 @@
 
 #include "../render/viewer.h"
 #include "../shell/thumb_protocol.h"
+#include "browser.h"
 #include "splash.h"
 #include "tabs.h"
 
@@ -78,6 +79,8 @@ namespace {
 
 const ULONG_PTR kOpenMessage = 0x56495A41;  // WM_COPYDATA: rutas separadas por '\0'
 
+const wchar_t* const kSettings = L"Software\\Vyzua";
+
 struct Tab {
     Viewer* view = nullptr;   // se crea (y el modelo se carga) al mostrar la pestana por primera vez
     std::wstring path;
@@ -86,6 +89,7 @@ struct Tab {
 struct App {
     HWND main = nullptr;
     TabBar bar;
+    Browser browser;
     std::vector<Tab> tabs;
     int active = -1;
 
@@ -97,6 +101,13 @@ struct App {
         bar.set(std::move(items), active);
         const std::wstring& p = tabs[size_t(active)].path;
         SetWindowTextW(main, p.empty() ? L"Vyzua" : (p.substr(dirOf(p).size()) + L" - Vyzua").c_str());
+        browser.follow(p);
+    }
+    // El explorador va encima del visor, en el hueco que este le deja bajo las mallas.
+    void placeBrowser() {
+        if (!browser.visible() || active < 0 || !tabs[size_t(active)].view) return;
+        RECT v = viewRect(), f = tabs[size_t(active)].view->folderRect();
+        SetWindowPos(browser.hwnd(), HWND_TOP, v.left + f.left, v.top + f.top, f.right - f.left, f.bottom - f.top, SWP_NOACTIVATE);
     }
     RECT viewRect() const {
         RECT r;
@@ -108,9 +119,33 @@ struct App {
         RECT r;
         GetClientRect(main, &r);
         MoveWindow(bar.hwnd(), 0, 0, r.right, bar.height(), TRUE);
-        if (active < 0 || !tabs[size_t(active)].view) return;
         RECT v = viewRect();
+        if (active < 0 || !tabs[size_t(active)].view) return;
         MoveWindow(tabs[size_t(active)].view->hwnd(), v.left, v.top, v.right - v.left, v.bottom - v.top, TRUE);
+        placeBrowser();
+    }
+    void toggleBrowser() {
+        browser.show(!browser.visible());
+        DWORD on = browser.visible();
+        RegSetKeyValueW(HKEY_CURRENT_USER, kSettings, L"Explorador", REG_DWORD, &on, sizeof on);
+        layout();
+        for (auto& t : tabs)
+            if (t.view) t.view->setFolder(browser.visible());
+        browser.refresh();
+        focusView();
+    }
+    void focusView() {
+        if (active >= 0 && tabs[size_t(active)].view) SetFocus(tabs[size_t(active)].view->hwnd());
+    }
+    // Clic en el explorador: cambia el modelo de la pestana actual, salvo que ya este abierto en otra.
+    void show(const std::wstring& path, bool newTab) {
+        for (size_t i = 0; i < tabs.size(); i++)
+            if (same(tabs[i].path, path)) {
+                activate(int(i));
+                return;
+            }
+        if (newTab || active < 0 || !tabs[size_t(active)].view) open({path});
+        else tabs[size_t(active)].view->open(path), focusView();
     }
     Tab* find(Viewer* v) {
         for (auto& t : tabs)
@@ -129,6 +164,11 @@ struct App {
                 if (Tab* k = find(v)) k->path = p, sync();
             };
             v->onOpen = [this](const std::vector<std::wstring>& f) { open(f); };
+            v->onFolder = [this] { toggleBrowser(); };
+            v->setFolder(browser.visible());
+            v->onLayout = [this, v] {
+                if (active >= 0 && tabs[size_t(active)].view == v) placeBrowser();
+            };
             if (!t.path.empty()) v->open(std::wstring(t.path));
         }
         layout();
@@ -216,8 +256,11 @@ LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             if (ready && w != SIZE_MINIMIZED) g_app.layout();
             return 0;
         case WM_SETFOCUS:
-            if (ready && g_app.tabs[size_t(g_app.active)].view) SetFocus(g_app.tabs[size_t(g_app.active)].view->hwnd());
+            if (ready) g_app.focusView();
             return 0;
+        case WM_ACTIVATE:
+            if (ready && LOWORD(w) != WA_INACTIVE && !HIWORD(w)) g_app.browser.refresh();  // archivos nuevos o cambiados
+            break;
         case WM_ERASEBKGND: return 1;
         case WM_GETMINMAXINFO: {
             float s = float(GetDpiForWindow(h)) / 96;
@@ -232,6 +275,7 @@ LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         case WM_SETTINGCHANGE:
             darkTitle(h);
             g_app.bar.redraw();
+            g_app.browser.refreshTheme();
             for (auto& t : g_app.tabs)
                 if (t.view) t.view->refreshTheme();
             return 0;
@@ -250,6 +294,8 @@ LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             return 1;
         }
         case WM_DESTROY:
+            if (const std::wstring& f = g_app.browser.folder(); !f.empty())
+                RegSetKeyValueW(HKEY_CURRENT_USER, kSettings, L"Carpeta", REG_SZ, f.c_str(), DWORD((f.size() + 1) * 2));
             g_app.active = -1;
             g_app.tabs.clear();
             PostQuitMessage(0);
@@ -310,7 +356,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     float s = float(GetDpiForSystem()) / 96;
     RECT wa;
     SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0);
-    int ww = std::min(int(1240 * s), int(wa.right - wa.left)), wh = std::min(int(800 * s), int(wa.bottom - wa.top));
+    int ww = std::min(int(1280 * s), int(wa.right - wa.left)), wh = std::min(int(860 * s), int(wa.bottom - wa.top));
     HWND h = CreateWindowExW(0, wc.lpszClassName, L"Vyzua", WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN, wa.left + (wa.right - wa.left - ww) / 2,
                              wa.top + (wa.bottom - wa.top - wh) / 2, ww, wh, nullptr, nullptr, inst, nullptr);
     if (!h) return 1;
@@ -321,7 +367,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     g_app.bar.onClose = [](int i) { g_app.close(i); };
     g_app.bar.onMove = [](int a, int b) { g_app.move(a, b); };
     g_app.bar.onNew = [] { g_app.add(); };
-    if (files.empty()) g_app.add();
+    DWORD on = 1, n = sizeof on;
+    RegGetValueW(HKEY_CURRENT_USER, kSettings, L"Explorador", RRF_RT_REG_DWORD, nullptr, &on, &n);
+    g_app.browser.onOpen = [](const std::wstring& p, bool tab) { g_app.show(p, tab); };
+    g_app.browser.onLeave = [] { g_app.focusView(); };
+    if (!g_app.browser.create(h)) return 1;
+    g_app.browser.show(on != 0);
+    if (files.empty()) {
+        wchar_t dir[4096]{};
+        n = sizeof dir;
+        PWSTR docs = nullptr;
+        if (RegGetValueW(HKEY_CURRENT_USER, kSettings, L"Carpeta", RRF_RT_REG_SZ, nullptr, dir, &n) == ERROR_SUCCESS) g_app.browser.start(dir);
+        else if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, 0, nullptr, &docs))) g_app.browser.start(docs);
+        CoTaskMemFree(docs);
+        g_app.add();
+    }
     else g_app.open(files);
     if (g_app.active < 0 || !g_app.tabs[size_t(g_app.active)].view) return 1;
     ShowWindow(h, show);
@@ -329,7 +389,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     if (!files.empty() && !IsIconic(h)) showSplash(h);
     MSG m;
     while (GetMessageW(&m, nullptr, 0, 0) > 0) {
-        if (g_app.active >= 0 && GetAncestor(m.hwnd, GA_ROOT) == h && g_app.key(m)) continue;
+        if (g_app.active >= 0 && GetAncestor(m.hwnd, GA_ROOT) == h && (g_app.browser.key(m) || g_app.key(m))) continue;
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }

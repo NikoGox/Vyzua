@@ -237,9 +237,8 @@ bool Viewer::device() {
         mk(L"Segoe UI", 12, DWRITE_FONT_WEIGHT_NORMAL, small_);
         mk(L"Segoe UI", 20, DWRITE_FONT_WEIGHT_SEMI_LIGHT, title_);
         mk(L"Segoe MDL2 Assets", 15, DWRITE_FONT_WEIGHT_NORMAL, icons_);
-        mk(L"Segoe MDL2 Assets", 24, DWRITE_FONT_WEIGHT_NORMAL, iconsBig_);
     }
-    if (!font_ || !bold_ || !small_ || !title_ || !icons_ || !iconsBig_) return false;
+    if (!font_ || !bold_ || !small_ || !title_ || !icons_) return false;
     if (model_) {
         rd_.upload(*model_);
         if (!pieces_.empty()) rd_.setPieces(pieces_);
@@ -250,7 +249,7 @@ bool Viewer::device() {
 Rect Viewer::area() const {
     RECT r;
     GetClientRect(hwnd_, &r);
-    int top = embedded_ ? 0 : int(kBar * scale_), right = int(panelWidth() * scale_);
+    int top = embedded_ ? 0 : int(kBar * scale_), right = int(columnWidth() * scale_);
     return {0, top, std::max(1, int(r.right) - right), std::max(1, int(r.bottom) - top)};
 }
 
@@ -277,6 +276,10 @@ void Viewer::paint() {
     rt_->SetDpi(96 * scale_, 96 * scale_);
     ComPtr<ID3D11Texture2D> back;
     if (FAILED(swap_->GetBuffer(0, IID_PPV_ARGS(&back)))) return;
+    if (RECT f = folderRect(); folder_ && !EqualRect(&f, &folderAt_)) {
+        folderAt_ = f;
+        if (onLayout) onLayout();
+    }
     opt_.scale = scale_;
     opt_.grid = opt_.color == ColorMode::Studio ? studioGrid_ : baseGrid_;
     rd_.draw(back.Get(), area(), model_.get(), states_, cam_, opt_);
@@ -309,6 +312,37 @@ float Viewer::measure(const std::wstring& s, IDWriteTextFormat* f) {
     DWRITE_TEXT_METRICS m{};
     if (SUCCEEDED(dw_->CreateTextLayout(s.c_str(), UINT32(s.size()), f, 4000, 100, &l))) l->GetMetrics(&m);
     return m.widthIncludingTrailingWhitespace;
+}
+
+// Un documento inclinado, con estela a la izquierda y una flecha que se lo lleva a la derecha.
+void Viewer::drawDragIcon(float x, float y, D2D1_COLOR_F c, D2D1_COLOR_F accent) {
+    D2D1_MATRIX_3X2_F old;
+    rt_->GetTransform(&old);
+    auto poly = [&](std::initializer_list<D2D1_POINT_2F> p, bool closed, bool solid) {
+        ComPtr<ID2D1PathGeometry> g;
+        ComPtr<ID2D1GeometrySink> s;
+        if (FAILED(d2d_->CreatePathGeometry(&g)) || FAILED(g->Open(&s))) return;
+        s->BeginFigure(*p.begin(), solid ? D2D1_FIGURE_BEGIN_FILLED : D2D1_FIGURE_BEGIN_HOLLOW);
+        s->AddLines(p.begin() + 1, UINT32(p.size() - 1));
+        s->EndFigure(closed ? D2D1_FIGURE_END_CLOSED : D2D1_FIGURE_END_OPEN);
+        if (FAILED(s->Close())) return;
+        if (solid) rt_->FillGeometry(g.Get(), brush_.Get());
+        else rt_->DrawGeometry(g.Get(), brush_.Get(), 1.7f);
+    };
+    rt_->SetTransform(D2D1::Matrix3x2F::Rotation(8) * D2D1::Matrix3x2F::Translation(x - 3, y) * *D2D1::Matrix3x2F::ReinterpretBaseType(&old));
+    brush_->SetColor(c);
+    poly({{-10, -14}, {3, -14}, {10, -7}, {10, 14}, {-10, 14}}, true, false);
+    poly({{3, -14}, {3, -7}, {10, -7}}, false, false);
+    rt_->SetTransform(D2D1::Matrix3x2F::Translation(x, y) * *D2D1::Matrix3x2F::ReinterpretBaseType(&old));
+    c.a = .55f;
+    brush_->SetColor(c);
+    rt_->DrawLine({-25, -6}, {-18, -6}, brush_.Get(), 1.7f);
+    rt_->DrawLine({-29, 1}, {-19, 1}, brush_.Get(), 1.7f);
+    rt_->DrawLine({-25, 8}, {-20, 8}, brush_.Get(), 1.7f);
+    brush_->SetColor(accent);
+    rt_->DrawLine({-6, 3}, {17, 3}, brush_.Get(), 3);
+    poly({{15, -4}, {25, 3}, {15, 10}}, true, true);
+    rt_->SetTransform(old);
 }
 
 void Viewer::layout(float w, float h) {
@@ -354,14 +388,15 @@ void Viewer::layout(float w, float h) {
         add(Grid, L"\uF0E2", nullptr, opt_.grid, L"Cuadrícula del suelo (G)");
         add(Fit, L"\uE9A6", nullptr, false, L"Encuadrar el modelo (F)");
         add(Shot, L"\uE722", nullptr, false, L"Guardar imagen (Ctrl+S)");
-        if (x + 46 > w && drop < 3) continue;
-        x = std::max(x, w - 44);
+        if (x + 84 > w && drop < 3) continue;
+        x = std::max(x, w - 82);
         add(Panel, L"\uE90D", nullptr, panel_, L"Lista de mallas (P)");
+        add(Folder, L"\uED25", nullptr, folder_, L"Explorador de carpetas (E)");
         break;
     }
     // --- sobre la escena: sacar el archivo y, en Estudio, material y color ---
-    float vw = w - panelWidth();
-    if (model_ && h > 260) buttons_.push_back({DragOut, {14, h - 98, 106, h - 14}, L"\uE7C2", L"Arrastrar", false, L"Arrástralo a Creality Print, a una carpeta o a otro programa"});
+    float vw = w - columnWidth();
+    if (model_ && h > 260) buttons_.push_back({DragOut, {14, h - 98, 106, h - 14}, nullptr, L"Arrastrar", false, L"Arrástralo a Creality Print, a una carpeta o a otro programa"});
     studioBar_ = svBox_ = hueBox_ = {};
     if (model_ && opt_.color == ColorMode::Studio && h > 320) {
         float fw[3], total = 0;
@@ -393,10 +428,22 @@ void Viewer::layout(float w, float h) {
     }
 }
 
-float Viewer::maxScroll() const {
+// Con el explorador abierto las mallas ocupan la parte de arriba de la columna.
+float Viewer::panelBottom() const {
     RECT r;
     GetClientRect(hwnd_, &r);
-    float room = float(r.bottom) / scale_ - kBar - kHead - kFoot;
+    float h = float(r.bottom) / scale_;
+    return folder_ && !embedded_ ? std::round(kBar + (h - kBar) * 0.42f) : h;
+}
+float Viewer::foot() const { return panelBottom() - kBar < kHead + kFoot + kRow * 2 ? 0 : kFoot; }
+RECT Viewer::folderRect() const {
+    RECT r;
+    GetClientRect(hwnd_, &r);
+    float top = panelWidth() > 0 ? panelBottom() : kBar;
+    return {std::max(0L, r.right - LONG(kColumn * scale_)), std::min(r.bottom, LONG(top * scale_)), r.right, r.bottom};
+}
+float Viewer::maxScroll() const {
+    float room = panelBottom() - kBar - kHead - foot();
     return std::max(0.0f, float(states_.size()) * kRow - room);
 }
 
@@ -457,9 +504,9 @@ void Viewer::drawUi(float w, float h) {
 
     // --- panel de mallas ---
     if (float pw = panelWidth(); pw > 0) {
-        float x = w - pw, bottom = h - kFoot;
-        fill({x, kBar, w, h}, 0, t.bar);
-        fill({x, kBar, x + 1, h}, 0, t.line);
+        float x = w - pw, end = panelBottom(), bottom = end - foot();
+        fill({x, kBar, w, end}, 0, t.bar);
+        fill({x, kBar, x + 1, end}, 0, t.line);
         text(L"Mallas (" + number(states_.size()) + L")", {x + 14, kBar, w - 100, kBar + kHead}, bold_.Get(), t.text);
         scroll_ = std::clamp(scroll_, 0.0f, maxScroll());
         D2D1_RECT_F list{x + 1, kBar + kHead, w, bottom};
@@ -508,7 +555,7 @@ void Viewer::drawUi(float w, float h) {
                                                         {L"Vértices", number(model_->vertices)},
                                                         {L"Medidas", decimal(d.x) + L" × " + decimal(d.y) + L" × " + decimal(d.z)}};
         if (opt_.color == ColorMode::Piece && pieceCount_) rows[0] = {L"Piezas sueltas", number(pieceCount_)};
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 4 && foot() > 0; i++) {
             float y = bottom + 10 + float(i) * 27;
             text(rows[i].first, {x + 14, y, x + 110, y + 26}, small_.Get(), t.dim);
             text(rows[i].second, {x + 96, y, w - 14, y + 26}, small_.Get(), t.text, 2);
@@ -531,7 +578,7 @@ void Viewer::drawUi(float w, float h) {
             d2d_->CreateStrokeStyle(D2D1::StrokeStyleProperties(D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_CAP_STYLE_FLAT, D2D1_LINE_JOIN_MITER, 10,
                                                                 D2D1_DASH_STYLE_CUSTOM), dash, 2, &ss);
             rt_->DrawRoundedRectangle({{b.r.left + 5, b.r.top + 5, b.r.right - 5, b.r.bottom - 5}, 7, 7}, brush_.Get(), 1.3f, ss.Get());
-            text(b.icon, {b.r.left, b.r.top + 14, b.r.right, b.r.top + 46}, iconsBig_.Get(), t.text, 1);
+            drawDragIcon((b.r.left + b.r.right) / 2, b.r.top + 31, t.text, opt_.dark ? D2D1::ColorF(0x7FB0FF) : t.active);
             text(b.text, {b.r.left, b.r.top + 48, b.r.right, b.r.bottom - 12}, font_.Get(), t.text, 1);
             continue;
         }
@@ -598,7 +645,12 @@ void Viewer::command(int id) {
                 break;
             case Fit: fit(); break;
             case Shot: saveImage(); break;
-            case Panel: panel_ = !panel_; break;
+            case Panel:
+                panel_ = !panel_;
+                break;
+            case Folder:
+                if (onFolder) onFolder();
+                break;
             case CycleColor: userColor_ = true, setColor(ColorMode((int(opt_.color) + 1) % kColorModes)); break;
             case CycleWire: opt_.wire = WireMode((int(opt_.wire) + 1) % 3); break;
             case ShowAll:
@@ -611,8 +663,8 @@ void Viewer::command(int id) {
 int Viewer::rowAt(float x, float y) const {
     RECT r;
     GetClientRect(hwnd_, &r);
-    float w = float(r.right) / scale_, h = float(r.bottom) / scale_, pw = panelWidth();
-    if (pw <= 0 || x < w - pw || x >= w - 8 || y < kBar + kHead || y >= h - kFoot) return -1;
+    float w = float(r.right) / scale_, h = panelBottom(), pw = panelWidth();
+    if (pw <= 0 || x < w - pw || x >= w - 8 || y < kBar + kHead || y >= h - foot()) return -1;
     int i = int((y - kBar - kHead + scroll_) / kRow);
     return i >= 0 && i < int(states_.size()) ? i : -1;
 }
@@ -668,9 +720,7 @@ void Viewer::click(float x, float y, bool twice) {
     } else {
         opt_.selected = m;
         if (m >= 0 && panelWidth() > 0) {  // deja la fila a la vista
-            RECT r;
-            GetClientRect(hwnd_, &r);
-            float room = float(r.bottom) / scale_ - kBar - kHead - kFoot, top = float(m) * kRow;
+            float room = panelBottom() - kBar - kHead - foot(), top = float(m) * kRow;
             if (top < scroll_) scroll_ = top;
             else if (top + kRow > scroll_ + room) scroll_ = top + kRow - room;
         }
@@ -1060,6 +1110,7 @@ LRESULT Viewer::handle(UINT msg, WPARAM w, LPARAM l) {
             else if (w == 'G') command(Grid);
             else if (w == 'F') command(Fit);
             else if (w == 'P' && !embedded_) command(Panel);
+            else if (w == 'E' && !embedded_) command(Folder);
             else if (w == 'H' && opt_.selected >= 0) states_[opt_.selected].visible = !states_[opt_.selected].visible, redraw();
             else if (w == VK_ESCAPE && picker_) picker_ = false, redraw();
             else if (w == VK_ESCAPE && opt_.selected >= 0) opt_.selected = -1, redraw();

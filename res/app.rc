@@ -4,8 +4,8 @@
 201 RCDATA "logo.png"
 
 1 VERSIONINFO
-FILEVERSION 1,2,0,0
-PRODUCTVERSION 1,2,0,0
+FILEVERSION 1,3,0,0
+PRODUCTVERSION 1,3,0,0
 FILETYPE VFT_APP
 BEGIN
   BLOCK "StringFileInfo"
@@ -14,10 +14,10 @@ BEGIN
     BEGIN
       VALUE "CompanyName", "Zerberus Softwork"
       VALUE "FileDescription", "Vyzua - visor de modelos 3D"
-      VALUE "FileVersion", "1.2.0"
+      VALUE "FileVersion", "1.3.0"
       VALUE "OriginalFilename", "Vyzua.exe"
       VALUE "ProductName", "Vyzua"
-      VALUE "ProductVersion", "1.2.0"
+      VALUE "ProductVersion", "1.3.0"
     END
   END
   BLOCK "VarFileInfo"

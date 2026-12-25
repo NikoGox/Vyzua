@@ -33,9 +33,13 @@ public:
     void openDialog();
     std::function<void(const std::wstring&)> onPath;                   // cambia el archivo mostrado
     std::function<void(const std::vector<std::wstring>&)> onOpen;      // el usuario pide abrir archivos
+    std::function<void()> onFolder;                                    // mostrar u ocultar el explorador
+    void setFolder(bool on) { folder_ = on, redraw(); }
+    RECT folderRect() const;                                           // hueco del explorador, bajo la lista de mallas
+    std::function<void()> onLayout;                                    // ese hueco ha cambiado
 
 private:
-    enum Id { None, Open, Color0, Wire0 = Color0 + kColorModes, Grid = Wire0 + 3, Fit, Shot, Panel, CycleColor, CycleWire, ShowAll, DragOut, Finish0, OwnColors = Finish0 + 3, Swatch0, Picker = Swatch0 + 8 };
+    enum Id { None, Open, Color0, Wire0 = Color0 + kColorModes, Grid = Wire0 + 3, Fit, Shot, Panel, Folder, CycleColor, CycleWire, ShowAll, DragOut, Finish0, OwnColors = Finish0 + 3, Swatch0, Picker = Swatch0 + 8 };
     struct Button {
         int id;
         D2D1_RECT_F r;
@@ -46,6 +50,7 @@ private:
     };
     struct Theme;
 
+    static constexpr float kColumn = 310;  // mallas y explorador comparten columna
     explicit Viewer(bool embedded) : embedded_(embedded) {}
     static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
     LRESULT handle(UINT, WPARAM, LPARAM);
@@ -72,7 +77,11 @@ private:
     void saveImage();
     void step(int dir);
     Rect area() const;
-    float panelWidth() const { return !embedded_ && panel_ && model_ ? 290.f : 0.f; }
+    float panelWidth() const { return !embedded_ && panel_ && model_ ? kColumn : 0.f; }
+    float columnWidth() const { return !embedded_ && folder_ ? kColumn : panelWidth(); }
+    float panelBottom() const;
+    float foot() const;
+    void drawDragIcon(float x, float y, D2D1_COLOR_F c, D2D1_COLOR_F accent);
     float maxScroll() const;
     void redraw() { InvalidateRect(hwnd_, nullptr, FALSE); }
 
@@ -86,7 +95,7 @@ private:
     ComPtr<ID2D1SolidColorBrush> brush_;
     ComPtr<ID2D1Bitmap> logo_;
     ComPtr<IDWriteFactory> dw_;
-    ComPtr<IDWriteTextFormat> font_, bold_, small_, icons_, iconsBig_, title_;
+    ComPtr<IDWriteTextFormat> font_, bold_, small_, icons_, title_;
     int bw_ = 0, bh_ = 0;
 
     std::shared_ptr<LoadJob> job_;
@@ -97,7 +106,8 @@ private:
     std::wstring path_, error_;
     Camera cam_;
     ViewOptions opt_;
-    bool userColor_ = false, panel_ = true;
+    bool userColor_ = false, panel_ = true, folder_ = false;
+    RECT folderAt_{};
 
     std::vector<Button> buttons_;
     int hot_ = None;

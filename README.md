@@ -14,7 +14,8 @@ No admite glTF con compresión Draco o meshopt, ni FBX 6 o anterior.
 - **Colores:** originales, por malla, por piezas sueltas, normales o arcilla, con los triángulos superpuestos si se quiere.
 - **Estudio:** reflejos y materiales (plástico, metal, semitransparente) con selector de color.
 - **Arrastrar:** saca el archivo abierto hacia Creality Print, una carpeta u otro programa.
-- **Explorador:** miniaturas de los modelos y panel de vista previa interactivo (`Alt+P`).
+- **Carpetas:** bajo la lista de mallas, los modelos de la carpeta con su miniatura; atrás, adelante, subir y dirección editable.
+- **Explorador de Windows:** miniaturas de los modelos y panel de vista previa interactivo (`Alt+P`).
 
 ## Compilar
 
@@ -35,6 +36,8 @@ permisos de administrador; `/S` lo hace en silencio.
 | `1` a `6` | Modo de color |
 | `W` | Sólido, con malla o solo malla |
 | `F` / `G` / `P` | Encuadrar / cuadrícula / lista de mallas |
+| `E` | Mostrar u ocultar el explorador de carpetas |
+| `Alt+←` / `Alt+→` / `Alt+↑` | Carpeta atrás / adelante / subir |
 | `H` | Ocultar o mostrar la malla seleccionada |
 | `←` `→` | Modelo anterior o siguiente de la carpeta |
 | `Ctrl+O` / `Ctrl+S` | Abrir / guardar imagen |
@@ -44,7 +47,7 @@ permisos de administrador; `/S` lo hace en silencio.
 
 - `src/core`: lectores de formatos y geometría.
 - `src/render`: Direct3D 11, sombreadores y control del visor.
-- `src/app`: ventana principal y pestañas.
+- `src/app`: ventana principal, pestañas y explorador de carpetas.
 - `src/shell`: extensión del Explorador. Las miniaturas se dibujan en un proceso aparte, así que un archivo dañado no afecta al Explorador.
 - `src/setup`: instalador y desinstalador.
 - `tests`: generador de modelos de prueba y pruebas de la extensión, el registro y la interfaz.

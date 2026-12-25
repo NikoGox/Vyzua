@@ -33,7 +33,7 @@ add_library(core STATIC
 target_include_directories(core PRIVATE ${SHADER_DIR})
 target_link_libraries(core PUBLIC d3d11 dxgi dxguid d2d1 dwrite windowscodecs shlwapi comdlg32 ole32 shell32 user32 gdi32 advapi32)
 
-add_executable(Vyzua WIN32 src/app/main.cpp src/app/tabs.cpp src/app/splash.cpp res/app.rc res/vyzua.manifest)
+add_executable(Vyzua WIN32 src/app/main.cpp src/app/tabs.cpp src/app/browser.cpp src/app/splash.cpp res/app.rc res/vyzua.manifest)
 target_link_libraries(Vyzua PRIVATE core dwmapi)
 
 add_library(VyzuaShell SHARED src/shell/shell.cpp src/shell/shell.def res/shell.rc)

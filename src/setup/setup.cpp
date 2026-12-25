@@ -25,7 +25,7 @@ static const wchar_t* kProgId = L"Vyzua.Modelo";
 static const wchar_t* kUninst = L"Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\Vyzua";
 static const wchar_t* kHandlers = L"Software\\Microsoft\\Windows\\CurrentVersion\\PreviewHandlers";
 static const wchar_t* kBackup = L"Software\\Vyzua\\Anterior";
-static const wchar_t* kVersion = L"1.2.0";
+static const wchar_t* kVersion = L"1.3.0";
 
 // Todo lo que cambia entre esta version y la 1.0, que se llamaba "Vizua".
 struct Names {
