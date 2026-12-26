@@ -5,6 +5,8 @@
 Visor de modelos 3D para Windows, con miniaturas y vista previa en el Explorador.
 C++17 y Direct3D 11, sin dependencias externas.
 
+**[Descargar el instalador](https://github.com/NikoGox/Vyzua/releases/latest/download/VyzuaSetup.exe)** · Windows 10 u 11 de 64 bits
+
 **Formatos:** OBJ, STL, PLY, OFF, GLB, GLTF, FBX (7.x), 3MF y DAE.
 No admite glTF con compresión Draco o meshopt, ni FBX 6 o anterior.
 
@@ -51,3 +53,12 @@ permisos de administrador; `/S` lo hace en silencio.
 - `src/shell`: extensión del Explorador. Las miniaturas se dibujan en un proceso aparte, así que un archivo dañado no afecta al Explorador.
 - `src/setup`: instalador y desinstalador.
 - `tests`: generador de modelos de prueba y pruebas de la extensión, el registro y la interfaz.
+
+## Colaborar
+
+Errores, ideas y cambios son bienvenidos: mira [CONTRIBUTING.md](CONTRIBUTING.md).
+
+## Licencia
+
+El código es libre, con [licencia MIT](LICENSE). El nombre Vyzua y el logo del pato (`res/logo.png`,
+`res/vyzua.ico` y `res/origen`) no están incluidos: si publicas tu propia versión, usa otros.
