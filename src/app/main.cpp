@@ -293,13 +293,18 @@ LRESULT CALLBACK mainProc(HWND h, UINT msg, WPARAM w, LPARAM l) {
             if (!files.empty()) g_app.open(files);
             return 1;
         }
-        case WM_DESTROY:
+        case WM_DESTROY: {
             if (const std::wstring& f = g_app.browser.folder(); !f.empty())
                 RegSetKeyValueW(HKEY_CURRENT_USER, kSettings, L"Carpeta", REG_SZ, f.c_str(), DWORD((f.size() + 1) * 2));
+            int column, split;
+            Viewer::walls(column, split);
+            RegSetKeyValueW(HKEY_CURRENT_USER, kSettings, L"Columna", REG_DWORD, &column, sizeof column);
+            RegSetKeyValueW(HKEY_CURRENT_USER, kSettings, L"Reparto", REG_DWORD, &split, sizeof split);
             g_app.active = -1;
             g_app.tabs.clear();
             PostQuitMessage(0);
             return 0;
+        }
     }
     return DefWindowProcW(h, msg, w, l);
 }
@@ -369,6 +374,13 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int show) {
     g_app.bar.onNew = [] { g_app.add(); };
     DWORD on = 1, n = sizeof on;
     RegGetValueW(HKEY_CURRENT_USER, kSettings, L"Explorador", RRF_RT_REG_DWORD, nullptr, &on, &n);
+    int column, split;
+    Viewer::walls(column, split);
+    n = sizeof column;
+    RegGetValueW(HKEY_CURRENT_USER, kSettings, L"Columna", RRF_RT_REG_DWORD, nullptr, &column, &n);
+    n = sizeof split;
+    RegGetValueW(HKEY_CURRENT_USER, kSettings, L"Reparto", RRF_RT_REG_DWORD, nullptr, &split, &n);
+    Viewer::setWalls(column, split);
     g_app.browser.onOpen = [](const std::wstring& p, bool tab) { g_app.show(p, tab); };
     g_app.browser.onLeave = [] { g_app.focusView(); };
     if (!g_app.browser.create(h)) return 1;

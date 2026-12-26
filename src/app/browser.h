@@ -52,6 +52,7 @@ private:
     void paint();
     void place();
     void showAddress();
+    void scrollAddress();
     void menu(int i);
     int hit(float x, float y) const;
     float rowHeight(const Entry& e) const { return e.dir ? 32.f : 76.f; }
@@ -65,7 +66,7 @@ private:
     HWND hwnd_ = nullptr, edit_ = nullptr;
     HFONT font_ = nullptr;
     HBRUSH field_ = nullptr;
-    bool on_ = true, dark_ = true, tracking_ = false;
+    bool on_ = true, dark_ = true, tracking_ = false, seen_ = false;
     std::wstring folder_, current_, note_;    // folder_ vacia = "Este equipo"
     std::vector<Entry> items_;
     std::vector<std::wstring> history_;

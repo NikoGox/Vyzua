@@ -21,6 +21,8 @@ static const uint32_t kSwatches[8] = {0xFFF2F2F0, 0xFF2B2A28, 0xFF3A3AD8, 0xFF2D
 static Finish g_finish = Finish::Plastic;
 static uint32_t g_studioColor = 0xFFF68D4C;
 static bool g_studioChosen = false;
+static const float kColumn = 310, kSplit = 0.42f;
+static float g_column = kColumn, g_split = kSplit;
 static const wchar_t* const kWireNames[] = {L"Sólido", L"Con malla", L"Solo malla"};
 static const float kBar = 48, kRow = 30, kHead = 44, kFoot = 128;
 
@@ -433,14 +435,43 @@ float Viewer::panelBottom() const {
     RECT r;
     GetClientRect(hwnd_, &r);
     float h = float(r.bottom) / scale_;
-    return folder_ && !embedded_ ? std::round(kBar + (h - kBar) * 0.42f) : h;
+    if (!folder_ || embedded_) return h;
+    float top = kBar + kHead + kRow * 2;  // siempre quedan a la vista dos mallas y dos modelos
+    return std::round(std::clamp(kBar + (h - kBar) * g_split, top, std::max(top, h - 240)));
+}
+float Viewer::column() const {
+    RECT r;
+    GetClientRect(hwnd_, &r);
+    return std::round(std::clamp(g_column, 240.0f, std::max(240.0f, float(r.right) / scale_ - 300)));
+}
+void Viewer::setWalls(int column, int split) {
+    g_column = std::clamp(float(column), 240.0f, 4000.0f);
+    g_split = std::clamp(float(split) / 1000, 0.05f, 0.95f);
+}
+void Viewer::walls(int& column, int& split) { column = int(std::lround(g_column)), split = int(std::lround(g_split * 1000)); }
+int Viewer::wallAt(float x, float y) const {
+    float cw = columnWidth();
+    if (cw <= 0 || y < kBar) return 0;
+    RECT r;
+    GetClientRect(hwnd_, &r);
+    float edge = float(r.right) / scale_ - cw;
+    if (std::fabs(x - edge) <= 5) return 6;
+    return x > edge && folder_ && panelWidth() > 0 && std::fabs(y - panelBottom()) <= 5 ? 7 : 0;
+}
+void Viewer::dragWall(float x, float y) {
+    RECT r;
+    GetClientRect(hwnd_, &r);
+    float w = float(r.right) / scale_, h = float(r.bottom) / scale_;
+    if (drag_ == 6) g_column = w - (x - grab_), g_column = column();
+    else g_split = (y - grab_ - kBar) / std::max(1.0f, h - kBar), g_split = (panelBottom() - kBar) / std::max(1.0f, h - kBar);
+    redraw();
 }
 float Viewer::foot() const { return panelBottom() - kBar < kHead + kFoot + kRow * 2 ? 0 : kFoot; }
 RECT Viewer::folderRect() const {
     RECT r;
     GetClientRect(hwnd_, &r);
     float top = panelWidth() > 0 ? panelBottom() : kBar;
-    return {std::max(0L, r.right - LONG(kColumn * scale_)), std::min(r.bottom, LONG(top * scale_)), r.right, r.bottom};
+    return {std::max(0L, r.right - LONG(column() * scale_)), std::min(r.bottom, LONG(top * scale_)), r.right, r.bottom};
 }
 float Viewer::maxScroll() const {
     float room = panelBottom() - kBar - kHead - foot();
@@ -562,6 +593,10 @@ void Viewer::drawUi(float w, float h) {
         }
     }
 
+    if (int wall = drag_ >= 6 ? drag_ : drag_ ? 0 : hotWall_; wall && columnWidth() > 0) {
+        float x = w - columnWidth(), y = panelBottom();
+        fill(wall == 6 ? D2D1_RECT_F{x - 2, kBar, x + 1, h} : D2D1_RECT_F{x, y - 3, w, y}, 0, t.active);
+    }
     if (studioBar_.right > 0) drawStudio(t);
 
     // --- botones ---
@@ -1002,6 +1037,20 @@ LRESULT Viewer::handle(UINT msg, WPARAM w, LPARAM l) {
                 pickAt(mx, my);
                 return 0;
             }
+            if (int wall = wallAt(mx, my); wall && msg != WM_RBUTTONDOWN && msg != WM_MBUTTONDOWN) {
+                if (msg == WM_LBUTTONDBLCLK) {  // doble clic: medida original
+                    (wall == 6 ? g_column : g_split) = wall == 6 ? kColumn : kSplit;
+                    redraw();
+                    return 0;
+                }
+                RECT r;
+                GetClientRect(hwnd_, &r);
+                grab_ = wall == 6 ? mx - (float(r.right) / scale_ - columnWidth()) : my - panelBottom();
+                drag_ = wall;
+                SetCapture(hwnd_);
+                redraw();
+                return 0;
+            }
             for (auto& b : buttons_)
                 if (inside(b.r, mx, my)) {
                     if (b.id == DragOut) {
@@ -1040,6 +1089,15 @@ LRESULT Viewer::handle(UINT msg, WPARAM w, LPARAM l) {
                 if (sel) click(mx, my, false);
             }
             return 0;
+        case WM_SETCURSOR: {
+            POINT p;
+            GetCursorPos(&p);
+            ScreenToClient(hwnd_, &p);
+            int wall = drag_ ? drag_ : LOWORD(l) == HTCLIENT ? wallAt(float(p.x) / scale_, float(p.y) / scale_) : 0;
+            if (wall < 6) break;
+            SetCursor(LoadCursorW(nullptr, wall == 6 ? IDC_SIZEWE : IDC_SIZENS));
+            return TRUE;
+        }
         case WM_CAPTURECHANGED: drag_ = 0, redraw(); return 0;
         case WM_MOUSEMOVE: {
             if (!tracking_) {
@@ -1047,6 +1105,10 @@ LRESULT Viewer::handle(UINT msg, WPARAM w, LPARAM l) {
                 tracking_ = TrackMouseEvent(&t) != 0;
             }
             POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
+            if (drag_ >= 6) {
+                dragWall(mx, my);
+                return 0;
+            }
             if (drag_ == 3 || drag_ == 4) {
                 pickAt(mx, my);
                 return 0;
@@ -1073,6 +1135,7 @@ LRESULT Viewer::handle(UINT msg, WPARAM w, LPARAM l) {
                 redraw();
                 return 0;
             }
+            if (int wall = wallAt(mx, my); wall != hotWall_) hotWall_ = wall, redraw();
             int hot = None;
             for (auto& b : buttons_)
                 if (inside(b.r, mx, my)) hot = b.id;
@@ -1080,7 +1143,7 @@ LRESULT Viewer::handle(UINT msg, WPARAM w, LPARAM l) {
             last_ = p;
             return 0;
         }
-        case WM_MOUSELEAVE: tracking_ = false, hot_ = None, redraw(); return 0;
+        case WM_MOUSELEAVE: tracking_ = false, hot_ = None, hotWall_ = 0, redraw(); return 0;
         case WM_MOUSEWHEEL: {
             POINT p{GET_X_LPARAM(l), GET_Y_LPARAM(l)};
             ScreenToClient(hwnd_, &p);

@@ -254,12 +254,17 @@ void Browser::place() {
     SendMessageW(edit_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), FALSE);
     int x = int((kField + kNav * 3 + 10) * s), h = int(19 * s);
     MoveWindow(edit_, x, int(kBar * s) / 2 - h / 2, std::max(1, int(r.right) - x - int((kField + 8) * s)), h, TRUE);
+    if (GetFocus() != edit_) scrollAddress();
+}
+void Browser::scrollAddress() {
+    int n = GetWindowTextLengthW(edit_);
+    SendMessageW(edit_, EM_SETSEL, 0, 0);
+    SendMessageW(edit_, EM_SETSEL, WPARAM(n), n);  // el final de la ruta es lo que interesa
+    SendMessageW(edit_, EM_SCROLLCARET, 0, 0);
 }
 void Browser::showAddress() {
     SetWindowTextW(edit_, folder_.empty() ? kComputer : folder_.c_str());
-    int n = GetWindowTextLengthW(edit_);
-    SendMessageW(edit_, EM_SETSEL, WPARAM(n), n);  // el final de la ruta es lo que interesa
-    SendMessageW(edit_, EM_SCROLLCARET, 0, 0);
+    scrollAddress();
 }
 
 // ---------------------------------------------------------------- navegacion
@@ -450,6 +455,7 @@ void Browser::paint() {
         scroll_ = std::clamp(scroll_, 0.0f, maxScroll());
         D2D1_RECT_F list{1, kBar + kHead, W, kBar + kHead + room()};
         rt_->PushAxisAlignedClip(list, D2D1_ANTIALIAS_MODE_ALIASED);
+        seen_ = false;
         int models = 0, px = int(std::lround(kThumb * dpi / 96));
         float y = list.top - scroll_;
         for (int i = 0; i < int(items_.size()); i++) {
@@ -461,6 +467,7 @@ void Browser::paint() {
             D2D1_RECT_F row{7, top + 1, W - 11, y - 1};
             bool on = !e.dir && same(e.path, current_);
             if (on) {
+                seen_ = top >= list.top - 1 && y <= list.bottom + 1;
                 auto c = active;
                 c.a = .28f;
                 fill(row, 6, c);
@@ -582,7 +589,16 @@ LRESULT Browser::handle(UINT msg, WPARAM w, LPARAM l) {
             EndPaint(hwnd_, &ps);
             return 0;
         }
-        case WM_SIZE: case WM_DPICHANGED_AFTERPARENT: place(), reveal(), redraw(); return 0;
+        case WM_SIZE: case WM_DPICHANGED_AFTERPARENT: 
+            place();
+            if (seen_) reveal();  // el modelo abierto no se pierde al encoger la lista
+            redraw();
+            return 0;
+        case WM_NCHITTEST: {  // los bordes son las paredes que mueve el visor
+            ScreenToClient(hwnd_, &p);
+            if (float(p.x) < 5 * scale() || float(p.y) < 5 * scale()) return HTTRANSPARENT;
+            break;
+        }
         case WM_CTLCOLOREDIT:
             SetTextColor(HDC(w), dark_ ? RGB(0xEC, 0xEE, 0xF2) : RGB(0x1C, 0x1F, 0x26));
             SetBkColor(HDC(w), dark_ ? RGB(0x2A, 0x2D, 0x34) : RGB(0xFF, 0xFF, 0xFF));

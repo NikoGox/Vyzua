@@ -29,6 +29,7 @@ def main():
 def shot(name, top=None):
     if not top: time.sleep(0.6)
     top = top or globals()['top']
+    if u.IsIconic(C.c_void_p(top)): u.ShowWindow(C.c_void_p(top), 4); time.sleep(0.5)  # minimizada desde fuera
     r = W.RECT(); u.GetClientRect(top, C.byref(r)); w, h = r.right, r.bottom
     s = u.GetDC(None); dc = g.CreateCompatibleDC(s); b = g.CreateCompatibleBitmap(s, w, h); o = g.SelectObject(dc, b)
     u.PrintWindow(top, dc, 3); g.SelectObject(dc, o)
@@ -61,8 +62,28 @@ try:
     btn = lambda i: (click(br, 8 + 32 * i + 16, 24), time.sleep(0.8))
     n_tabs = lambda: sum(1 for _ in windows(top, "VyzuaViewer"))
     check("muestra la carpeta del modelo", addr().lower() == models.lower()); shot("b1_carpeta")
+    # paredes: arrastrar la vertical y la horizontal, y doble clic para volver
+    def rect(h):
+        r = W.RECT(); u.GetWindowRect(C.c_void_p(h), C.byref(r)); k = u.GetDpiForWindow(h) / 96
+        return r.left / k, r.top / k, (r.right - r.left) / k, (r.bottom - r.top) / k
+    def wall(x, y, dx, dy):
+        h = view(); k = u.GetDpiForWindow(h) / 96; L = lambda a, b: int(b * k) << 16 | int(a * k)
+        u.SendMessageW(h, 0x201, 1, L(x, y))
+        for s in range(1, 6): u.SendMessageW(h, 0x200, 1, L(x + dx * s / 5, y + dy * s / 5)); time.sleep(0.05)
+        shot("w_arrastre") if dx else None
+        u.SendMessageW(h, 0x202, 0, L(x + dx, y + dy)); time.sleep(0.4)
+    def edges():
+        b, v = rect(br), rect(view()); return b[0] - v[0], b[1] - v[1], b[2], b[3]
+    near = lambda a, b: abs(a - b) <= 2
+    e0 = edges(); wall(e0[0], 200, -120, 0); e1 = edges(); check("pared vertical", near(e1[2], e0[2] + 120) and near(e1[1], e0[1]))
+    wall(e1[0] + 100, e1[1], 0, -90); e2 = edges(); check("pared horizontal", near(e2[3], e1[3] + 90) and near(e2[2], e1[2])); shot("w_movidas")
+    wall(e2[0], 200, -3000, 0); vw = rect(view())[2]; check("tope: la escena conserva 300", near(edges()[0], 300))
+    e = edges(); wall(e[0] + 100, e[1], 0, 3000); shot("w_tope"); check("tope: el explorador conserva 240", near(edges()[3], 240))
+    def twice(x, y):
+        h = view(); k = u.GetDpiForWindow(h) / 96; u.SendMessageW(h, 0x203, 1, int(y * k) << 16 | int(x * k)); time.sleep(0.4)
+    e = edges(); twice(e[0] + 100, e[1]); twice(edges()[0], 200); e = edges(); check("doble clic las devuelve a su sitio", all(near(a, b) for a, b in zip(e, e0)))
     first = title()
-    click(br, 150, 48 + 40 + 32 + 76 + 30); time.sleep(1.2)       # 1 carpeta y despues el segundo modelo
+    click(br, 150, 48 + 40 + 32 + 76 * 2 + 30); time.sleep(1.2)   # la fila de debajo del modelo abierto
     check("clic cambia el modelo sin abrir otra pestana", title() != first and n_tabs() == 1); shot("b2_otro_modelo")
     k = u.GetDpiForWindow(br) / 96; l = int((48 + 40 + 32 + 76 * 3 + 30) * k) << 16 | int(150 * k)
     u.SendMessageW(br, 0x201, 1 | 8, l); u.SendMessageW(br, 0x202, 8, l); time.sleep(1.2)

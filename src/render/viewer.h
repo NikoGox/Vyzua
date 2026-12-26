@@ -36,6 +36,9 @@ public:
     std::function<void()> onFolder;                                    // mostrar u ocultar el explorador
     void setFolder(bool on) { folder_ = on, redraw(); }
     RECT folderRect() const;                                           // hueco del explorador, bajo la lista de mallas
+    // Ancho de la columna (DIP) y parte de arriba para las mallas (por mil); comun a todas las pestanas.
+    static void setWalls(int column, int split);
+    static void walls(int& column, int& split);
     std::function<void()> onLayout;                                    // ese hueco ha cambiado
 
 private:
@@ -50,7 +53,6 @@ private:
     };
     struct Theme;
 
-    static constexpr float kColumn = 310;  // mallas y explorador comparten columna
     explicit Viewer(bool embedded) : embedded_(embedded) {}
     static LRESULT CALLBACK proc(HWND, UINT, WPARAM, LPARAM);
     LRESULT handle(UINT, WPARAM, LPARAM);
@@ -77,8 +79,11 @@ private:
     void saveImage();
     void step(int dir);
     Rect area() const;
-    float panelWidth() const { return !embedded_ && panel_ && model_ ? kColumn : 0.f; }
-    float columnWidth() const { return !embedded_ && folder_ ? kColumn : panelWidth(); }
+    float column() const;  // mallas y explorador comparten columna
+    float panelWidth() const { return !embedded_ && panel_ && model_ ? column() : 0.f; }
+    float columnWidth() const { return !embedded_ && folder_ ? column() : panelWidth(); }
+    int wallAt(float x, float y) const;  // 0 ninguna, 6 vertical, 7 horizontal (como drag_)
+    void dragWall(float x, float y);
     float panelBottom() const;
     float foot() const;
     void drawDragIcon(float x, float y, D2D1_COLOR_F c, D2D1_COLOR_F accent);
@@ -112,7 +117,9 @@ private:
     std::vector<Button> buttons_;
     int hot_ = None;
     float scroll_ = 0;
-    int drag_ = 0;  // 1 orbitar, 2 desplazar, 3 tono y brillo, 4 matiz, 5 sacar el archivo
+    int drag_ = 0;  // 1 orbitar, 2 desplazar, 3 tono y brillo, 4 matiz, 5 sacar el archivo, 6 y 7 paredes
+    int hotWall_ = 0;
+    float grab_ = 0;
     bool picker_ = false, studioGrid_ = false, baseGrid_ = false;
     float hue_ = 0, sat_ = 0, val_ = 1;
     D2D1_RECT_F svBox_{}, hueBox_{}, studioBar_{};
